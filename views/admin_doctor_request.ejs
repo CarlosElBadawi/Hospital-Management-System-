@@ -1,0 +1,58 @@
+<%- include('partials/header', { user: user, message: message }) %>
+
+<h2>Pending Doctor Requests</h2>
+
+<% if (doctorRequests.length === 0) { %>
+  <p>No pending doctor requests.</p>
+<% } else { %>
+  <table class="table table-bordered table-striped">
+    <thead>
+      <tr>
+        <th>Doctor Name</th>
+        <th>Username</th>
+        <th>Email</th>
+        <th>Specialty</th>
+        <th>Availability</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+
+    <tbody>
+      <% doctorRequests.forEach((doctor) => { %>
+        <tr>
+          <td><%= doctor.name %></td>
+          <td><%= doctor.username %></td>
+          <td><%= doctor.email %></td>
+          <td><%= doctor.specialty %></td>
+          <td>
+            <%= doctor.availability_start %> -
+            <%= doctor.availability_end %>
+          </td>
+          <td><%= doctor.doctor_status %></td>
+          <td>
+            <form
+              action="/admin/doctor-requests/<%= doctor.user_id %>/approve?_method=PATCH"
+              method="POST"
+              style="display:inline;"
+            >
+              <button class="btn btn-success btn-sm" type="submit">
+                Approve
+              </button>
+            </form>
+
+            <form
+              action="/admin/doctor-requests/<%= doctor.user_id %>/reject?_method=PATCH"
+              method="POST"
+              style="display:inline;"
+            >
+              <button class="btn btn-danger btn-sm" type="submit">
+                Reject
+              </button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+<% } %>

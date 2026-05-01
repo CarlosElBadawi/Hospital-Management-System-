@@ -2,14 +2,94 @@
 
 <h2>Manage Doctors</h2>
 
-<!-- Form to Add New Doctor -->
+<!-- Pending Doctor Requests -->
+<div class="mt-4 mb-5">
+  <h4>Pending Doctor Signup Requests</h4>
+
+  <% if (!doctorRequests || doctorRequests.length === 0) { %>
+    <div class="alert alert-info">
+      No pending doctor requests.
+    </div>
+  <% } else { %>
+    <table class="table table-bordered table-striped mt-3">
+      <thead>
+        <tr>
+          <th>Doctor ID</th>
+          <th>Name</th>
+          <th>Username</th>
+          <th>Email</th>
+          <th>Specialty</th>
+          <th>Availability</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        <% doctorRequests.forEach(function(doctor) { %>
+          <tr>
+            <td><%= doctor.doctor_id %></td>
+            <td><%= doctor.name %></td>
+            <td><%= doctor.username %></td>
+            <td><%= doctor.email %></td>
+            <td><%= doctor.specialty %></td>
+            <td>
+              <% if (doctor.availability_start && doctor.availability_end) { %>
+                <%= doctor.availability_start %> - <%= doctor.availability_end %>
+              <% } else { %>
+                Not Set
+              <% } %>
+            </td>
+            <td>
+              <span class="badge bg-warning text-dark">
+                <%= doctor.doctor_status %>
+              </span>
+            </td>
+            <td>
+              <form
+                action="/admin/doctor-requests/<%= doctor.user_id %>/approve?_method=PATCH"
+                method="POST"
+                style="display:inline;"
+              >
+                <button type="submit" class="btn btn-success btn-sm">
+                  Approve
+                </button>
+              </form>
+
+              <form
+                action="/admin/doctor-requests/<%= doctor.user_id %>/reject?_method=PATCH"
+                method="POST"
+                style="display:inline;"
+                onsubmit="return confirm('Are you sure you want to reject this doctor?');"
+              >
+                <button type="submit" class="btn btn-danger btn-sm">
+                  Reject
+                </button>
+              </form>
+            </td>
+          </tr>
+        <% }); %>
+      </tbody>
+    </table>
+  <% } %>
+</div>
+
+<hr />
+
+<!-- Form to Add New Doctor Manually -->
 <div class="mt-4 mb-4">
-  <h4>Add New Doctor</h4>
+  <h4>Add New Doctor Manually</h4>
+
+  <div class="alert alert-secondary">
+    This creates a doctor profile manually. A doctor who signs up from the signup page will appear above as a pending request.
+  </div>
+
   <form action="/admin/doctors" method="POST">
     <div class="mb-3">
       <label for="name" class="form-label">Doctor Name</label>
       <input type="text" class="form-control" id="name" name="name" required />
     </div>
+
     <div class="mb-3">
       <label for="specialty" class="form-label">Specialty</label>
       <select class="form-select" id="specialty" name="specialty" required>
@@ -39,9 +119,7 @@
         <option value="Neurosurgery">Neurosurgery</option>
         <option value="Pathology">Pathology</option>
         <option value="Preventive Medicine">Preventive Medicine</option>
-        <option value="Obstetrics and Gynecology">
-          Obstetrics and Gynecology
-        </option>
+        <option value="Obstetrics and Gynecology">Obstetrics and Gynecology</option>
         <option value="Otolaryngology">Otolaryngology</option>
         <option value="Physical Medicine and Rehabilitation">
           Physical Medicine and Rehabilitation
@@ -51,9 +129,11 @@
         <option value="Vascular Surgery">Vascular Surgery</option>
       </select>
     </div>
+
     <div class="mb-3">
-      <label for="availability_start" class="form-label"
-        >Availability Start (Time)</label>
+      <label for="availability_start" class="form-label">
+        Availability Start
+      </label>
       <input
         type="time"
         class="form-control"
@@ -61,9 +141,11 @@
         name="availability_start"
       />
     </div>
+
     <div class="mb-3">
-      <label for="availability_end" class="form-label"
-        >Availability End (Time)</label>
+      <label for="availability_end" class="form-label">
+        Availability End
+      </label>
       <input
         type="time"
         class="form-control"
@@ -71,10 +153,16 @@
         name="availability_end"
       />
     </div>
+
     <button type="submit" class="btn btn-success">Add Doctor</button>
   </form>
 </div>
+
+<hr />
+
+<!-- Existing Doctors -->
 <h4>Existing Doctors</h4>
+
 <table class="table table-striped mt-3">
   <thead>
     <tr>
@@ -82,34 +170,50 @@
       <th>Name</th>
       <th>Specialty</th>
       <th>Availability</th>
+      <th>Account Status</th>
       <th>Actions</th>
     </tr>
   </thead>
+
   <tbody>
     <% doctors.forEach(function(doctor) { %>
-    <tr>
-      <td><%= doctor.doctor_id %></td>
-      <td><%= doctor.name %></td>
-      <td><%= doctor.specialty %></td>
-      <td>
-        <% if (doctor.availability_start && doctor.availability_end) { %> <%=
-        doctor.availability_start %> - <%= doctor.availability_end %> <% } else
-        { %> Not Set <% } %>
-      </td>
-      <td>
-        <form
-          action="/admin/doctors/<%= doctor.doctor_id %>?_method=DELETE"
-          method="POST"
-          onsubmit="return confirm('Are you sure you want to delete this doctor?');">
-          <input type="hidden" name="_method" value="DELETE" />
-          <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-        </form>
-      </td>
-    </tr>
+      <tr>
+        <td><%= doctor.doctor_id %></td>
+        <td><%= doctor.name %></td>
+        <td><%= doctor.specialty %></td>
+        <td>
+          <% if (doctor.availability_start && doctor.availability_end) { %>
+            <%= doctor.availability_start %> - <%= doctor.availability_end %>
+          <% } else { %>
+            Not Set
+          <% } %>
+        </td>
+
+        <td>
+          <% if (doctor.doctor_status === "approved") { %>
+            <span class="badge bg-success">Approved</span>
+          <% } else if (doctor.doctor_status === "pending") { %>
+            <span class="badge bg-warning text-dark">Pending</span>
+          <% } else if (doctor.doctor_status === "rejected") { %>
+            <span class="badge bg-danger">Rejected</span>
+          <% } else { %>
+            <span class="badge bg-secondary">Manual Doctor</span>
+          <% } %>
+        </td>
+
+        <td>
+          <form
+            action="/admin/doctors/<%= doctor.doctor_id %>?_method=DELETE"
+            method="POST"
+            onsubmit="return confirm('Are you sure you want to delete this doctor?');"
+          >
+            <input type="hidden" name="_method" value="DELETE" />
+            <button type="submit" class="btn btn-danger btn-sm">
+              Delete
+            </button>
+          </form>
+        </td>
+      </tr>
     <% }); %>
   </tbody>
 </table>
-
-
-
-

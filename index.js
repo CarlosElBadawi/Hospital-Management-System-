@@ -73,39 +73,118 @@ app.get("/login", (req, res) => {
 });
 
 app.post("/signup", async (req, res) => {
-  const { username, password, email, role } = req.body;
+  const {
+    username,
+    password,
+    email,
+    role,
+    name,
+    specialty,
+    availability_start,
+    availability_end,
+  } = req.body;
+
+  const userRole = (role || "user").toLowerCase();
+
   connection.query(
-    "SELECT * FROM users WHERE username = ? OR email = ? ",
-    [username,email],
+    "SELECT * FROM users WHERE username = ? OR email = ?",
+    [username, email],
     async (err, results) => {
       if (err) {
         console.error(err);
         req.session.message = "An error occurred. Please try again.";
         return res.redirect("/signup");
       }
+
       if (results.length > 0) {
         req.session.message = "Username or Email already exists.";
         return res.redirect("/signup");
       }
-      const hashedPassword = await bcrypt.hash(password, 10);
-      connection.query(
-        "INSERT INTO users (username, password, email, role) VALUES (?, ?, ?, ?)",
-        [username, hashedPassword, email, role],
-        (err, result) => {
-          if (err) {
-            console.error(err);
-            req.session.message = "registration failed. Please try again.";
-            return res.redirect("/signup");
-          }
-          req.session.message = "User registered successfully.";
-          res.redirect("/login");
-        }
-      );
-    });});
 
-//Login
+      const hashedPassword = await bcrypt.hash(password, 10);
+
+      if (userRole !== "doctor") {
+        connection.query(
+          "INSERT INTO users (username, password, email, role, doctor_id, doctor_status) VALUES (?, ?, ?, ?, NULL, NULL)",
+          [username, hashedPassword, email, userRole],
+          (err) => {
+            if (err) {
+              console.error(err);
+              req.session.message = "Registration failed. Please try again.";
+              return res.redirect("/signup");
+            }
+
+            req.session.message = "User registered successfully.";
+            res.redirect("/login");
+          }
+        );
+
+        return;
+      }
+
+      if (!name || !specialty || !availability_start || !availability_end) {
+        req.session.message =
+          "Doctors must enter name, specialty, and availability.";
+        return res.redirect("/signup");
+      }
+
+      connection.beginTransaction((err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to start doctor registration.";
+          return res.redirect("/signup");
+        }
+
+        connection.query(
+          "INSERT INTO doctors (name, specialty, availability_start, availability_end) VALUES (?, ?, ?, ?)",
+          [name, specialty, availability_start, availability_end],
+          (err, doctorResult) => {
+            if (err) {
+              return connection.rollback(() => {
+                console.error(err);
+                req.session.message = "Failed to create doctor profile.";
+                res.redirect("/signup");
+              });
+            }
+
+            connection.query(
+              "INSERT INTO users (username, password, email, role, doctor_id, doctor_status) VALUES (?, ?, ?, 'doctor', ?, 'pending')",
+              [username, hashedPassword, email, doctorResult.insertId],
+              (err) => {
+                if (err) {
+                  return connection.rollback(() => {
+                    console.error(err);
+                    req.session.message = "Failed to create doctor account.";
+                    res.redirect("/signup");
+                  });
+                }
+
+                connection.commit((err) => {
+                  if (err) {
+                    return connection.rollback(() => {
+                      console.error(err);
+                      req.session.message =
+                        "Failed to complete doctor registration.";
+                      res.redirect("/signup");
+                    });
+                  }
+
+                  req.session.message =
+                    "Doctor signup request sent. You can log in only after admin approval.";
+                  res.redirect("/login");
+                });
+              }
+            );
+          }
+        );
+      });
+    }
+  );
+});
+
 app.post("/login", async (req, res) => {
   const { username, password } = req.body;
+
   connection.query(
     "SELECT * FROM users WHERE username = ?",
     [username],
@@ -115,21 +194,50 @@ app.post("/login", async (req, res) => {
         req.session.message = "An error occurred. Please try again.";
         return res.redirect("/login");
       }
+
       if (results.length === 0) {
         req.session.message = "User not found.";
         return res.redirect("/login");
       }
+
       const user = results[0];
       const match = await bcrypt.compare(password, user.password);
+
       if (!match) {
         req.session.message = "Invalid password.";
         return res.redirect("/login");
       }
+
+      if (user.role === "doctor") {
+        if (user.doctor_status === "pending") {
+          req.session.message =
+            "Your doctor account is still waiting for admin approval.";
+          return res.redirect("/login");
+        }
+
+        if (user.doctor_status === "rejected") {
+          req.session.message =
+            "Your doctor account request was rejected by the admin.";
+          return res.redirect("/login");
+        }
+
+        if (user.doctor_status !== "approved") {
+          req.session.message = "Your doctor account is not approved yet.";
+          return res.redirect("/login");
+        }
+      }
+
       req.session.user = {
         user_id: user.user_id,
         username: user.username,
         role: user.role,
+        doctor_id: user.doctor_id,
       };
+
+      if (user.role === "doctor") {
+        return res.redirect("/doctor");
+      }
+
       res.redirect("/");
     }
   );
@@ -160,6 +268,101 @@ function isAdmin(req, res, next) {
   req.session.message = "You dont have access to this page.";
   res.redirect("/");
 }
+
+function isDoctor(req, res, next) {
+  if (req.session.user && req.session.user.role === "doctor" && req.session.user.doctor_id) {
+    return next();
+  }
+  req.session.message = "You dont have access to this page.";
+  res.redirect("/");
+}
+
+// Doctor signup and dashboard
+app.get("/doctor/signup", (req, res) => {
+  res.render("doctor_signup");
+});
+
+app.post("/doctor/signup", async (req, res) => {
+  const { username, password, email, name, specialty, availability_start, availability_end } = req.body;
+
+  connection.query(
+    "SELECT * FROM users WHERE username = ? OR email = ?",
+    [username, email],
+    async (err, results) => {
+      if (err) {
+        console.error(err);
+        req.session.message = "An error occurred. Please try again.";
+        return res.redirect("/doctor/signup");
+      }
+
+      if (results.length > 0) {
+        req.session.message = "Username or Email already exists.";
+        return res.redirect("/doctor/signup");
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+
+      connection.beginTransaction((err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to start registration.";
+          return res.redirect("/doctor/signup");
+        }
+
+        const doctorQuery =
+          "INSERT INTO doctors (name, specialty, availability_start, availability_end) VALUES (?, ?, ?, ?)";
+
+        connection.query(
+          doctorQuery,
+          [name, specialty, availability_start || null, availability_end || null],
+          (err, doctorResult) => {
+            if (err) {
+              return connection.rollback(() => {
+                console.error(err);
+                req.session.message = "Failed to create doctor profile.";
+                res.redirect("/doctor/signup");
+              });
+            }
+
+            const userQuery =
+              "INSERT INTO users (username, password, email, role, doctor_id) VALUES (?, ?, ?, 'doctor', ?)";
+
+            connection.query(
+              userQuery,
+              [username, hashedPassword, email, doctorResult.insertId],
+              (err) => {
+                if (err) {
+                  return connection.rollback(() => {
+                    console.error(err);
+                    req.session.message = "Failed to create doctor account.";
+                    res.redirect("/doctor/signup");
+                  });
+                }
+
+                connection.commit((err) => {
+                  if (err) {
+                    return connection.rollback(() => {
+                      console.error(err);
+                      req.session.message = "Failed to complete registration.";
+                      res.redirect("/doctor/signup");
+                    });
+                  }
+
+                  req.session.message = "Doctor account created successfully. Please log in.";
+                  res.redirect("/login");
+                });
+              }
+            );
+          }
+        );
+      });
+    }
+  );
+});
+
+app.get("/doctor", isAuthenticated, isDoctor, (req, res) => {
+  res.render("doctor_dashboard");
+});
 
 //rooms
 app.get("/reserveroom", isAuthenticated, (req, res)=>{
@@ -198,7 +401,15 @@ app.post("/reserveroom", isAuthenticated, (req, res) => {
 //booking appointments
 app.get("/book", isAuthenticated, (req, res) => {
   // Fetch doctors and rooms to populate dropdowns
-  connection.query("SELECT * FROM doctors", (err, doctors) => {
+  connection.query(
+  `
+    SELECT d.*
+    FROM doctors d
+    JOIN users u ON u.doctor_id = d.doctor_id
+    WHERE u.role = 'doctor'
+    AND u.doctor_status = 'approved'
+  `,
+  (err, doctors) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to load doctors.";
@@ -259,13 +470,57 @@ app.post("/book", isAuthenticated, (req, res) => {
 
 // Get Manage Doctors Page
 app.get("/admin/doctors", isAuthenticated, isAdmin, (req, res) => {
-  connection.query("SELECT * FROM doctors", (err, doctors) => {
+  const doctorsQuery = `
+    SELECT 
+      d.*,
+      u.user_id,
+      u.username,
+      u.email,
+      u.doctor_status
+    FROM doctors d
+    LEFT JOIN users u ON u.doctor_id = d.doctor_id
+    WHERE u.doctor_status = 'approved'
+       OR u.doctor_status IS NULL
+    ORDER BY d.doctor_id DESC
+  `;
+
+  const doctorRequestsQuery = `
+    SELECT 
+      u.user_id,
+      u.username,
+      u.email,
+      u.doctor_status,
+      d.doctor_id,
+      d.name,
+      d.specialty,
+      d.availability_start,
+      d.availability_end
+    FROM users u
+    JOIN doctors d ON u.doctor_id = d.doctor_id
+    WHERE u.role = 'doctor'
+      AND u.doctor_status = 'pending'
+    ORDER BY u.user_id DESC
+  `;
+
+  connection.query(doctorsQuery, (err, doctors) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to retrieve doctors.";
       return res.redirect("/admin");
     }
-    res.render("admin_manage_doctors", { doctors });
+
+    connection.query(doctorRequestsQuery, (err, doctorRequests) => {
+      if (err) {
+        console.error(err);
+        req.session.message = "Failed to retrieve doctor requests.";
+        return res.redirect("/admin");
+      }
+
+      res.render("admin_manage_doctors", {
+        doctors,
+        doctorRequests,
+      });
+    });
   });
 });
 
@@ -306,6 +561,82 @@ app.delete("/admin/doctors/:id", isAuthenticated, isAdmin, (req, res) => {
   );
 });
 
+app.get("/admin/doctor-requests", isAuthenticated, isAdmin, (req, res) => {
+  const query = `
+    SELECT 
+      u.user_id,
+      u.username,
+      u.email,
+      u.doctor_status,
+      d.doctor_id,
+      d.name,
+      d.specialty,
+      d.availability_start,
+      d.availability_end
+    FROM users u
+    JOIN doctors d ON u.doctor_id = d.doctor_id
+    WHERE u.role = 'doctor' AND u.doctor_status = 'pending'
+    ORDER BY u.user_id DESC
+  `;
+
+  connection.query(query, (err, doctorRequests) => {
+    if (err) {
+      console.error(err);
+      req.session.message = "Failed to retrieve doctor requests.";
+      return res.redirect("/admin/doctors");
+    }
+
+    res.render("admin_doctor_requests", { doctorRequests });
+  });
+});
+
+app.patch(
+  "/admin/doctor-requests/:user_id/approve",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const userId = req.params.user_id;
+
+    connection.query(
+      "UPDATE users SET doctor_status = 'approved' WHERE user_id = ? AND role = 'doctor'",
+      [userId],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to approve doctor.";
+          return res.redirect("/admin/doctors");
+        }
+
+        req.session.message = "Doctor approved successfully.";
+        res.redirect("/admin/doctors");
+      }
+    );
+  }
+);
+
+app.patch(
+  "/admin/doctor-requests/:user_id/reject",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const userId = req.params.user_id;
+
+    connection.query(
+      "UPDATE users SET doctor_status = 'rejected' WHERE user_id = ? AND role = 'doctor'",
+      [userId],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to reject doctor.";
+          return res.redirect("/admin/doctors");
+        }
+
+        req.session.message = "Doctor rejected successfully.";
+        res.redirect("/admin/doctors");
+      }
+    );
+  }
+);
 //Admin reservations/appointments
 app.get("/admin/appointments", isAuthenticated, isAdmin, (req, res) => {
   const appointmentsQuery = `
@@ -545,85 +876,254 @@ app.delete("/admin/rooms/:id", isAuthenticated, isAdmin, (req, res) => {
 });
 
 // articles
+// Admin Articles
 app.get("/admin/articles", isAuthenticated, isAdmin, (req, res) => {
-  const query = "SELECT articles.title, images, description, link, views FROM articles LEFT OUTER JOIN (SELECT COUNT(DISTINCT user_id) AS views, title FROM user_articles GROUP BY title) AS sub ON articles.title = sub.title ORDER BY views DESC";
+  const query = `
+    SELECT 
+      articles.title,
+      articles.images,
+      articles.description,
+      articles.link,
+      articles.approval_status,
+      articles.created_by_user_id,
+      views
+    FROM articles
+    LEFT OUTER JOIN (
+      SELECT COUNT(DISTINCT user_id) AS views, title
+      FROM user_articles
+      GROUP BY title
+    ) AS sub ON articles.title = sub.title
+    ORDER BY 
+      CASE
+        WHEN articles.approval_status = 'pending' THEN 1
+        WHEN articles.approval_status = 'approved' THEN 2
+        WHEN articles.approval_status = 'rejected' THEN 3
+        ELSE 4
+      END,
+      views DESC
+  `;
+
   connection.query(query, (err, articles) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to retrieve articles.";
       return res.redirect("/admin");
     }
-    res.render("admin_manage_articles", {articles});
+
+    res.render("admin_manage_articles", { articles });
   });
 });
 
-app.post("/admin/articles", isAuthenticated, isAdmin, upload.single("images"),
+app.post(
+  "/admin/articles",
+  isAuthenticated,
+  isAdmin,
+  upload.single("images"),
   (req, res) => {
     const { title, description, link } = req.body;
+
     let images = null;
     if (req.file) {
       images = req.file.buffer;
     }
-    const query ="INSERT INTO articles (title, images, description, link) VALUES (?, ?, ?, ?)";
-    connection.query(query, [title, images, description, link], (err) => {
-      if (err) {
-        console.error(err);
-        req.session.message = "Failed to add article.";
-        return res.redirect("/admin/articles");
+
+    const query = `
+      INSERT INTO articles
+      (title, images, description, link, approval_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, 'approved', ?)
+    `;
+
+    connection.query(
+      query,
+      [title, images, description, link, req.session.user.user_id],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to add article.";
+          return res.redirect("/admin/articles");
+        }
+
+        req.session.message = "Article added successfully.";
+        res.redirect("/admin/articles");
       }
-      req.session.message = "Article added successfully.";
-      res.redirect("/admin/articles");
-    });
+    );
+  }
+);
+
+app.patch(
+  "/admin/articles/:title/approve",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const title = req.params.title;
+
+    connection.query(
+      "UPDATE articles SET approval_status = 'approved' WHERE title = ?",
+      [title],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to approve article.";
+          return res.redirect("/admin/articles");
+        }
+
+        req.session.message = "Article approved successfully.";
+        res.redirect("/admin/articles");
+      }
+    );
+  }
+);
+
+app.patch(
+  "/admin/articles/:title/reject",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const title = req.params.title;
+
+    connection.query(
+      "UPDATE articles SET approval_status = 'rejected' WHERE title = ?",
+      [title],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to reject article.";
+          return res.redirect("/admin/articles");
+        }
+
+        req.session.message = "Article rejected successfully.";
+        res.redirect("/admin/articles");
+      }
+    );
   }
 );
 
 app.delete("/admin/articles/:id", isAuthenticated, isAdmin, (req, res) => {
   const title = req.params.id;
-  connection.query(
-    "DELETE FROM articles WHERE title = ?",
-    [title],
-    (err) => {
-      if (err) {
-        console.error(err);
-        req.session.message = "Failed to delete article.";
-        return res.redirect("/admin/articles");
-      }
-      req.session.message = "Article deleted successfully.";
-      res.redirect("/admin/articles");
+
+  connection.query("DELETE FROM articles WHERE title = ?", [title], (err) => {
+    if (err) {
+      console.error(err);
+      req.session.message = "Failed to delete article.";
+      return res.redirect("/admin/articles");
     }
-  );
+
+    req.session.message = "Article deleted successfully.";
+    res.redirect("/admin/articles");
+  });
 });
 
 // community 
+// Admin Community
 app.get("/admin/community", isAuthenticated, isAdmin, (req, res) => {
-  const query = "SELECT * FROM community ORDER BY community_name DESC";
+  const query = `
+    SELECT *
+    FROM community
+    ORDER BY
+      CASE
+        WHEN approval_status = 'pending' THEN 1
+        WHEN approval_status = 'approved' THEN 2
+        WHEN approval_status = 'rejected' THEN 3
+        ELSE 4
+      END,
+      community_name DESC
+  `;
+
   connection.query(query, (err, communities) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to retrieve community entries.";
       return res.redirect("/admin");
     }
-    res.render("admin_manage_community", {communities});
+
+    res.render("admin_manage_community", { communities });
   });
 });
 
-app.post("/admin/community", isAuthenticated, isAdmin, upload.single("images"), (req, res) => {
+app.post(
+  "/admin/community",
+  isAuthenticated,
+  isAdmin,
+  upload.single("images"),
+  (req, res) => {
     const { community_name, description, link } = req.body;
+
     let images = null;
     if (req.file) {
-      images = req.file.buffer; 
+      images = req.file.buffer;
     }
-    const query = "INSERT INTO community (community_name, images, description, link) VALUES (?, ?, ?, ?)";
+
+    const query = `
+      INSERT INTO community
+      (community_name, images, description, link, approval_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, 'approved', ?)
+    `;
+
     connection.query(
       query,
-      [community_name, images, description, link],
+      [
+        community_name,
+        images,
+        description,
+        link,
+        req.session.user.user_id,
+      ],
       (err) => {
         if (err) {
           console.error(err);
           req.session.message = "Failed to add community entry.";
           return res.redirect("/admin/community");
         }
+
         req.session.message = "Community entry added successfully.";
+        res.redirect("/admin/community");
+      }
+    );
+  }
+);
+
+app.patch(
+  "/admin/community/:community_name/approve",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const communityName = req.params.community_name;
+
+    connection.query(
+      "UPDATE community SET approval_status = 'approved' WHERE community_name = ?",
+      [communityName],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to approve community.";
+          return res.redirect("/admin/community");
+        }
+
+        req.session.message = "Community approved successfully.";
+        res.redirect("/admin/community");
+      }
+    );
+  }
+);
+
+app.patch(
+  "/admin/community/:community_name/reject",
+  isAuthenticated,
+  isAdmin,
+  (req, res) => {
+    const communityName = req.params.community_name;
+
+    connection.query(
+      "UPDATE community SET approval_status = 'rejected' WHERE community_name = ?",
+      [communityName],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to reject community.";
+          return res.redirect("/admin/community");
+        }
+
+        req.session.message = "Community rejected successfully.";
         res.redirect("/admin/community");
       }
     );
@@ -632,6 +1132,7 @@ app.post("/admin/community", isAuthenticated, isAdmin, upload.single("images"), 
 
 app.delete("/admin/community/:id", isAuthenticated, isAdmin, (req, res) => {
   const community_name = req.params.id;
+
   connection.query(
     "DELETE FROM community WHERE community_name = ?",
     [community_name],
@@ -641,6 +1142,7 @@ app.delete("/admin/community/:id", isAuthenticated, isAdmin, (req, res) => {
         req.session.message = "Failed to delete community entry.";
         return res.redirect("/admin/community");
       }
+
       req.session.message = "Community entry deleted successfully.";
       res.redirect("/admin/community");
     }
@@ -685,68 +1187,341 @@ app.post("/blog/:title", isAuthenticated, (req, res) => {
     })
 })
 
+// Patient Blog
 app.get("/blog", isAuthenticated, (req, res) => {
-  const query = "SELECT articles.title, images, description, link, views FROM articles LEFT OUTER JOIN (SELECT COUNT(DISTINCT user_id) AS views, title FROM user_articles GROUP BY title) AS sub ON articles.title = sub.title ORDER BY views DESC";
+  const query = `
+    SELECT 
+      articles.title,
+      articles.images,
+      articles.description,
+      articles.link,
+      articles.approval_status,
+      views
+    FROM articles
+    LEFT OUTER JOIN (
+      SELECT COUNT(DISTINCT user_id) AS views, title
+      FROM user_articles
+      GROUP BY title
+    ) AS sub ON articles.title = sub.title
+    WHERE articles.approval_status = 'approved'
+    ORDER BY views DESC
+  `;
+
   connection.query(query, (err, articles) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to retrieve blog articles.";
       return res.redirect("/");
     }
-    res.render("blog", {articles});
+
+    res.render("blog", { articles });
   });
 });
 
+app.post("/blog/:title", isAuthenticated, (req, res) => {
+  const title = req.params.title;
+
+  connection.query(
+    `
+      SELECT *
+      FROM articles
+      WHERE title = ?
+        AND approval_status = 'approved'
+    `,
+    [title],
+    (err, results) => {
+      if (err || results.length === 0) {
+        console.error(err);
+        req.session.message = "Article not available.";
+        return res.redirect("/blog");
+      }
+
+      connection.query(
+        "INSERT INTO user_articles (title, user_id) VALUES (?, ?)",
+        [title, req.session.user.user_id],
+        (err) => {
+          if (err) {
+            console.error(err);
+            req.session.message = "Failed to record your action.";
+            return res.redirect("/blog");
+          }
+
+          res.status(204).end();
+        }
+      );
+    }
+  );
+});
+
+// Patient Community
 app.get("/community", isAuthenticated, (req, res) => {
-  const user_id = req.session.user.user_id
-  const query = "SELECT c.* FROM community c LEFT JOIN user_community uc ON c.community_name = uc.community_name AND uc.user_id = ? WHERE uc.community_name IS NULL ORDER BY c.community_name DESC;";
+  const user_id = req.session.user.user_id;
+
+  const query = `
+    SELECT c.*
+    FROM community c
+    LEFT JOIN user_community uc
+      ON c.community_name = uc.community_name
+      AND uc.user_id = ?
+    WHERE uc.community_name IS NULL
+      AND c.approval_status = 'approved'
+    ORDER BY c.community_name DESC
+  `;
+
   connection.query(query, [user_id], (err, communities) => {
     if (err) {
       console.error(err);
       req.session.message = "Failed to retrieve community entries.";
       return res.redirect("/");
     }
-    connection.query("SELECT * FROM community NATURAL JOIN (SELECT community_name, date_joined FROM user_community where user_id=?) AS sub ORDER BY date_joined", [user_id], (err, mycommunities)=> {
-      if(err){
+
+    const myCommunitiesQuery = `
+      SELECT c.*, uc.date_joined
+      FROM community c
+      JOIN user_community uc
+        ON c.community_name = uc.community_name
+      WHERE uc.user_id = ?
+        AND c.approval_status = 'approved'
+      ORDER BY uc.date_joined
+    `;
+
+    connection.query(
+      myCommunitiesQuery,
+      [user_id],
+      (err, mycommunities) => {
         if (err) {
           console.error(err);
           req.session.message = "Failed to retrieve your communities.";
           return res.redirect("/");
         }
+
+        res.render("community", { communities, mycommunities });
       }
-      res.render("community", { communities, mycommunities});
-    })
+    );
   });
 });
 
 app.post("/community/:community_name", isAuthenticated, (req, res) => {
-  connection.query("INSERT INTO user_community (user_id, community_name, date_joined) VALUES(?,?,CURDATE()) ",
-  [req.session.user.user_id, req.params.community_name],
-  (err) => {
-      if(err){
-        if (err) {
-          console.error(err);
-          req.session.message = "Failed to join community entries.";
-          return res.redirect("/community");
-        }
+  const communityName = req.params.community_name;
+
+  connection.query(
+    `
+      SELECT *
+      FROM community
+      WHERE community_name = ?
+        AND approval_status = 'approved'
+    `,
+    [communityName],
+    (err, results) => {
+      if (err || results.length === 0) {
+        console.error(err);
+        req.session.message = "Community not available.";
+        return res.redirect("/community");
       }
-    req.session.message = `you just joined the community successfully`;
-    res.redirect("/community");
-  })
+
+      connection.query(
+        `
+          INSERT INTO user_community
+          (user_id, community_name, date_joined)
+          VALUES (?, ?, CURDATE())
+        `,
+        [req.session.user.user_id, communityName],
+        (err) => {
+          if (err) {
+            console.error(err);
+            req.session.message = "Failed to join community.";
+            return res.redirect("/community");
+          }
+
+          req.session.message = "You joined the community successfully.";
+          res.redirect("/community");
+        }
+      );
+    }
+  );
 });
 
-app.delete("/community/:community_name", isAuthenticated, (req, res)=>{
-  connection.query("DELETE FROM user_community WHERE user_id = ? AND community_name = ?", 
-    [req.session.user.user_id, req.params.community_name], (err) =>{
-      if(err){
+app.delete("/community/:community_name", isAuthenticated, (req, res) => {
+  const communityName = req.params.community_name;
+
+  connection.query(
+    `
+      DELETE FROM user_community
+      WHERE user_id = ?
+        AND community_name = ?
+    `,
+    [req.session.user.user_id, communityName],
+    (err) => {
+      if (err) {
         console.error(err);
         req.session.message = "Failed to leave community.";
         return res.redirect("/community");
       }
-      req.session.message = "you left the community";
+
+      req.session.message = "You left the community.";
       res.redirect("/community");
     }
-  )
+  );
+});
+
+// Doctor appointments
+app.get("/doctor/appointments", isAuthenticated, isDoctor, (req, res) => {
+  const query = `
+    SELECT a.*, u.username, u.email, d.name AS doctor_name
+    FROM appointments a
+    JOIN users u ON a.user_id = u.user_id
+    JOIN doctors d ON a.doctor_id = d.doctor_id
+    WHERE a.doctor_id = ? AND a.status != 'cancelled'
+    ORDER BY a.appointment_date DESC
+  `;
+
+  connection.query(query, [req.session.user.doctor_id], (err, appointments) => {
+    if (err) {
+      console.error(err);
+      req.session.message = "Failed to retrieve your appointments.";
+      return res.redirect("/doctor");
+    }
+    res.render("doctor_appointments", { appointments });
+  });
+});
+
+app.patch("/doctor/appointments/:id/accepted", isAuthenticated, isDoctor, (req, res) => {
+  const appointment_id = req.params.id;
+  const doctor_id = req.session.user.doctor_id;
+  connection.query("UPDATE appointments SET status = 'accepted' WHERE appointment_id = ? AND doctor_id = ?", [appointment_id, doctor_id], (err, result) => {
+    if (err) { console.error(err); req.session.message = "Failed to accept appointment."; return res.redirect("/doctor/appointments"); }
+    if (result.affectedRows === 0) { req.session.message = "Appointment not found or not assigned to you."; return res.redirect("/doctor/appointments"); }
+    req.session.message = "Appointment accepted successfully.";
+    res.redirect("/doctor/appointments");
+  });
+});
+
+app.patch("/doctor/appointments/:id/rejected", isAuthenticated, isDoctor, (req, res) => {
+  const appointment_id = req.params.id;
+  const doctor_id = req.session.user.doctor_id;
+  connection.query("UPDATE appointments SET status = 'rejected' WHERE appointment_id = ? AND doctor_id = ?", [appointment_id, doctor_id], (err, result) => {
+    if (err) { console.error(err); req.session.message = "Failed to reject appointment."; return res.redirect("/doctor/appointments"); }
+    if (result.affectedRows === 0) { req.session.message = "Appointment not found or not assigned to you."; return res.redirect("/doctor/appointments"); }
+    req.session.message = "Appointment rejected successfully.";
+    res.redirect("/doctor/appointments");
+  });
+});
+
+// Doctor blogs/articles
+app.get("/doctor/blog", isAuthenticated, isDoctor, (req, res) => {
+  const query = `
+    SELECT articles.*, COALESCE(sub.views, 0) AS views
+    FROM articles
+    LEFT OUTER JOIN (
+      SELECT COUNT(DISTINCT user_id) AS views, title
+      FROM user_articles
+      GROUP BY title
+    ) AS sub ON articles.title = sub.title
+    ORDER BY articles.created_at DESC
+  `;
+  connection.query(query, (err, articles) => {
+    if (err) { console.error(err); req.session.message = "Failed to retrieve blog articles."; return res.redirect("/doctor"); }
+    res.render("doctor_blog", { articles });
+  });
+});
+
+app.get("/doctor/blog/new", isAuthenticated, isDoctor, (req, res) => {
+  res.render("doctor_create_article");
+});
+
+app.post("/doctor/blog", isAuthenticated, isDoctor, upload.single("images"), (req, res) => {
+  const { title, description, link } = req.body;
+
+  let images = null;
+  if (req.file) {
+    images = req.file.buffer;
+  }
+
+  const query = `
+    INSERT INTO articles 
+    (title, images, description, link, approval_status, created_by_user_id)
+    VALUES (?, ?, ?, ?, 'pending', ?)
+  `;
+
+  connection.query(
+    query,
+    [title, images, description, link, req.session.user.user_id],
+    (err) => {
+      if (err) {
+        console.error(err);
+        req.session.message = "Failed to create article.";
+        return res.redirect("/doctor/blog/create");
+      }
+
+      req.session.message =
+        "Article submitted successfully. It will appear after admin approval.";
+      res.redirect("/doctor/blog");
+    }
+  );
+});
+
+// Doctor communities
+app.get("/doctor/community", isAuthenticated, isDoctor, (req, res) => {
+  const query = "SELECT * FROM community ORDER BY created_at DESC";
+  connection.query(query, (err, communities) => {
+    if (err) { console.error(err); req.session.message = "Failed to retrieve communities."; return res.redirect("/doctor"); }
+    res.render("doctor_community", { communities });
+  });
+});
+
+app.get("/doctor/community/new", isAuthenticated, isDoctor, (req, res) => {
+  res.render("doctor_create_community");
+});
+
+app.post(
+  "/doctor/community",
+  isAuthenticated,
+  isDoctor,
+  upload.single("images"),
+  (req, res) => {
+    const { community_name, description, link } = req.body;
+
+    let images = null;
+    if (req.file) {
+      images = req.file.buffer;
+    }
+
+    const query = `
+      INSERT INTO community 
+      (community_name, images, description, link, approval_status, created_by_user_id)
+      VALUES (?, ?, ?, ?, 'pending', ?)
+    `;
+
+    connection.query(
+      query,
+      [
+        community_name,
+        images,
+        description,
+        link,
+        req.session.user.user_id,
+      ],
+      (err) => {
+        if (err) {
+          console.error(err);
+          req.session.message = "Failed to create community.";
+          return res.redirect("/doctor/community/create");
+        }
+
+        req.session.message =
+          "Community submitted successfully. It will appear after admin approval.";
+        res.redirect("/doctor/community");
+      }
+    );
+  }
+);
+
+app.get("/doctor/blog/create", isAuthenticated, isDoctor, (req, res) => {
+  res.render("doctor_create_article");
+});
+
+app.get("/doctor/community/create", isAuthenticated, isDoctor, (req, res) => {
+  res.render("doctor_create_community");
 });
 
 app.listen(PORT, () => {

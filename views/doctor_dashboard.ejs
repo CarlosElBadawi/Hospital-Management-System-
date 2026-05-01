@@ -1,0 +1,59 @@
+<%- include('partials/header', { user: user, message: message }) %>
+
+<div class="container mt-4">
+  <h2 class="mb-3">Doctor Dashboard</h2>
+
+  <div class="alert alert-success">
+    Welcome, Dr. <strong><%= user.username %></strong>
+  </div>
+
+  <div class="row mt-4">
+    <div class="col-md-4 mb-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body">
+          <h5 class="card-title">My Appointments</h5>
+          <p class="card-text">
+            View, accept, or reject your patient appointments.
+          </p>
+          <a href="/doctor/appointments" class="btn btn-primary">
+            View Appointments
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4 mb-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body">
+          <h5 class="card-title">Blogs</h5>
+          <p class="card-text">
+            View existing blogs or create a new blog article.
+          </p>
+          <a href="/doctor/blog" class="btn btn-outline-primary mb-2">
+            View Blogs
+          </a>
+          <a href="/doctor/blog/create" class="btn btn-success mb-2">
+            Create Blog
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-4 mb-3">
+      <div class="card shadow-sm h-100">
+        <div class="card-body">
+          <h5 class="card-title">Communities</h5>
+          <p class="card-text">
+            View communities or create a new community.
+          </p>
+          <a href="/doctor/community" class="btn btn-outline-primary mb-2">
+            View Communities
+          </a>
+          <a href="/doctor/community/create" class="btn btn-success mb-2">
+            Create Community
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

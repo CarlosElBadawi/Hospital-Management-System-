@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Doctor Appointments</title>
+    <link
+      href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
+      rel="stylesheet"
+    />
+  </head>
+
+  <body>
+    <%- include('partials/header', { user: user, message: message }) %>
+
+    <div class="container mt-4">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>My Appointments</h1>
+        <a href="/doctor" class="btn btn-secondary btn-sm">Back to Dashboard</a>
+      </div>
+
+      <% if (!appointments || appointments.length === 0) { %>
+        <div class="alert alert-info">
+          You do not have any appointments yet.
+        </div>
+      <% } else { %>
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped">
+            <thead class="thead-dark">
+              <tr>
+                <th>ID</th>
+                <th>Patient</th>
+                <th>Email</th>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              <% appointments.forEach(a => { %>
+                <tr>
+                  <td><%= a.appointment_id %></td>
+                  <td><%= a.username %></td>
+                  <td><%= a.email %></td>
+                  <td><%= a.appointment_date %></td>
+                  <td><%= a.description %></td>
+                  <td>
+                    <% if (a.status === 'accepted') { %>
+                      <span class="badge badge-success">Accepted</span>
+                    <% } else if (a.status === 'rejected') { %>
+                      <span class="badge badge-danger">Rejected</span>
+                    <% } else if (a.status === 'cancelled') { %>
+                      <span class="badge badge-secondary">Cancelled</span>
+                    <% } else { %>
+                      <span class="badge badge-warning">Booked</span>
+                    <% } %>
+                  </td>
+                  <td>
+                    <% if (a.status === 'booked') { %>
+                      <form
+                        action="/doctor/appointments/<%= a.appointment_id %>/accepted?_method=PATCH"
+                        method="POST"
+                        style="display:inline;"
+                      >
+                        <button type="submit" class="btn btn-success btn-sm">
+                          Accept
+                        </button>
+                      </form>
+
+                      <form
+                        action="/doctor/appointments/<%= a.appointment_id %>/rejected?_method=PATCH"
+                        method="POST"
+                        style="display:inline;"
+                        onsubmit="return confirm('Are you sure you want to reject this appointment?');"
+                      >
+                        <button type="submit" class="btn btn-danger btn-sm">
+                          Reject
+                        </button>
+                      </form>
+                    <% } else { %>
+                      <span class="text-muted">No action</span>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </div>
+  </body>
+</html>

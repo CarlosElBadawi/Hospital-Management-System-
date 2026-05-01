@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head><title>Doctor Signup</title></head>
+<body>
+  <% if (message) { %><p><%= message %></p><% } %>
+  <h1>Doctor Signup</h1>
+  <form action="/doctor/signup" method="POST">
+    <label>Username</label><br>
+    <input type="text" name="username" required><br><br>
+    <label>Email</label><br>
+    <input type="email" name="email" required><br><br>
+    <label>Password</label><br>
+    <input type="password" name="password" required><br><br>
+    <label>Doctor Name</label><br>
+    <input type="text" name="name" required><br><br>
+    <label>Specialty</label><br>
+    <input type="text" name="specialty"><br><br>
+    <label>Availability Start</label><br>
+    <input type="time" name="availability_start"><br><br>
+    <label>Availability End</label><br>
+    <input type="time" name="availability_end"><br><br>
+    <button type="submit">Create Doctor Account</button>
+  </form>
+  <p><a href="/login">Back to Login</a></p>
+</body>
+</html>

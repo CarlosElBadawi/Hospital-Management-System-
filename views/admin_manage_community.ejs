@@ -5,62 +5,117 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Manage Community</title>
     <link
-    href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
-    rel="stylesheet"
+      href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css"
+      rel="stylesheet"
     />
   </head>
+
   <body>
     <%- include('partials/header', { user: user, message: message }) %>
+
     <div class="container mt-4">
       <h1 class="mb-4">Manage Community</h1>
+
       <% if (communities && communities.length > 0) { %>
-      <div class="table-responsive">
-        <table class="table table-bordered table-striped">
-          <thead class="thead-dark">
-            <tr>
-              <th>Community Name</th>
-              <th>Description</th>
-              <th>Link</th>
-              <th>Image</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <% communities.forEach(entry => { %>
-            <tr>
-              <td><%= entry.community_name %></td>
-              <td><%= entry.description %></td>
-              <td><a href="<%= entry.link %>" target="_blank">View Link</a></td>
-              <td>
-                <% if (entry.images) { %>
-                <img
-                  src="data:image/jpeg;base64,<%= Buffer.from(entry.images).toString('base64') %>"
-                  alt="Community Image"
-                  width="100"
-                />
-                <% } else { %> N/A <% } %>
-              </td>
-              <td>
-                <form
-                  action="/admin/community/<%= entry.community_name %>?_method=DELETE"
-                  method="POST"
-                  style="display: inline"
-                >
-                  <button type="submit" class="btn btn-danger btn-sm">
-                    Delete
-                  </button>
-                </form>
-              </td>
-            </tr>
-            <% }) %>
-          </tbody>
-        </table>
-      </div>
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped">
+            <thead class="thead-dark">
+              <tr>
+                <th>Community Name</th>
+                <th>Description</th>
+                <th>Link</th>
+                <th>Image</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              <% communities.forEach(community => { %>
+                <tr>
+                  <td><%= community.community_name %></td>
+
+                  <td><%= community.description %></td>
+
+                  <td>
+                    <% if (community.link) { %>
+                      <a href="<%= community.link %>" target="_blank">View Link</a>
+                    <% } else { %>
+                      N/A
+                    <% } %>
+                  </td>
+
+                  <td>
+                    <% if (community.images) { %>
+                      <img
+                        src="data:image/jpeg;base64,<%= Buffer.from(community.images).toString('base64') %>"
+                        alt="Community Image"
+                        width="100"
+                      />
+                    <% } else { %>
+                      N/A
+                    <% } %>
+                  </td>
+
+                  <td>
+                    <% if (community.approval_status === "approved") { %>
+                      <span class="badge badge-success">Approved</span>
+                    <% } else if (community.approval_status === "pending") { %>
+                      <span class="badge badge-warning">Pending</span>
+                    <% } else if (community.approval_status === "rejected") { %>
+                      <span class="badge badge-danger">Rejected</span>
+                    <% } else { %>
+                      <span class="badge badge-secondary">Unknown</span>
+                    <% } %>
+                  </td>
+
+                  <td>
+                    <% if (community.approval_status === "pending") { %>
+                      <form
+                        action="/admin/community/<%= encodeURIComponent(community.community_name) %>/approve?_method=PATCH"
+                        method="POST"
+                        style="display:inline;"
+                      >
+                        <button type="submit" class="btn btn-success btn-sm">
+                          Approve
+                        </button>
+                      </form>
+
+                      <form
+                        action="/admin/community/<%= encodeURIComponent(community.community_name) %>/reject?_method=PATCH"
+                        method="POST"
+                        style="display:inline;"
+                      >
+                        <button type="submit" class="btn btn-warning btn-sm">
+                          Reject
+                        </button>
+                      </form>
+                    <% } %>
+
+                    <form
+                      action="/admin/community/<%= encodeURIComponent(community.community_name) %>?_method=DELETE"
+                      method="POST"
+                      style="display:inline;"
+                      onsubmit="return confirm('Are you sure you want to delete this community?');"
+                    >
+                      <button type="submit" class="btn btn-danger btn-sm">
+                        Delete
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
       <% } else { %>
-      <p>No community entries available.</p>
+        <p>No community entries available.</p>
       <% } %>
-      <hr/>
-      <h2>Add a New Community Entry</h2>
+
+      <hr />
+
+      <h2>Add a New Community</h2>
+
       <form
         action="/admin/community"
         method="POST"
@@ -77,6 +132,7 @@
             required
           />
         </div>
+
         <div class="form-group">
           <label for="description">Description:</label>
           <textarea
@@ -86,10 +142,17 @@
             rows="3"
           ></textarea>
         </div>
+
         <div class="form-group">
           <label for="link">Link:</label>
-          <input type="url" class="form-control" id="link" name="link" />
+          <input
+            type="url"
+            class="form-control"
+            id="link"
+            name="link"
+          />
         </div>
+
         <div class="form-group">
           <label for="images">Upload Image:</label>
           <input
@@ -100,9 +163,8 @@
             accept="image/*"
           />
         </div>
-        <button type="submit" class="btn btn-primary">
-          Add Community Entry
-        </button>
+
+        <button type="submit" class="btn btn-primary">Add Community</button>
       </form>
     </div>
   </body>
