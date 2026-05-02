@@ -33,16 +33,26 @@ const dbConfig = {
   password: "root", 
   database: "hospital", 
 };
-const connection = mysql.createConnection(dbConfig);
+let connection;
 
-connection.connect((err) => {
-  if (err) {
-    console.error("db connection error:", err);
-    process.exit(1); 
-  }
-  console.log("success connect to db");
-});
+if (process.env.NODE_ENV === "test") {
+  connection = {
+    query: () => {},
+    beginTransaction: () => {},
+    commit: () => {},
+    rollback: () => {},
+  };
+} else {
+  connection = mysql.createConnection(dbConfig);
 
+  connection.connect((err) => {
+    if (err) {
+      console.error("db connection error:", err);
+      process.exit(1);
+    }
+    console.log("success connect to db");
+  });
+}
 app.use(express.static(path.join(__dirname, "public"))); 
 app.use(bodyParser.urlencoded({ extended: true })); 
 app.use(
@@ -1524,6 +1534,10 @@ app.get("/doctor/community/create", isAuthenticated, isDoctor, (req, res) => {
   res.render("doctor_create_community");
 });
 
-app.listen(PORT, () => {
-  console.log(`http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`http://localhost:${PORT}`);
+  });
+}
+
+module.exports = app;
